@@ -304,25 +304,28 @@ ApplyEdgeR <- function(ALLLoopData, MainDir, CountData, CategoryList, ReplicaCou
 			y <- estimateDisp(y, design)
 		}, error=function(cond) {		
 			cat(sprintf("\n\n ****** edgeR default estimateDisp - error **** \n"))
+			return(cond)
 		})
 
 		## condition to check if error occurred
-		if ((any(class(out) == "error") == "TRUE") | (!exists("y"))) {
+		if (inherits(out, "error") || !exists("y")) {
 			## try with another version of estimateDisp
 			out <- tryCatch({    			
 				y <- estimateDisp(y, design, trend.method="locfit", mixed.df=TRUE)
 			}, error=function(cond) {		
 				cat(sprintf("\n\n ****** edgeR default estimateDisp - trend locfit - mixed.df TRUE - error **** \n"))
+				return(cond)
 			})
 		}
 
 		## condition to check if error occurred
-		if ((any(class(out) == "error") == "TRUE") | (!exists("y"))) {
+		if (inherits(out, "error") || !exists("y")) {
 			## try with another version of estimateDisp
 			out <- tryCatch({    			
 				y <- estimateDisp(y, design, trend.method="loess")
 			}, error=function(cond) {		
 				cat(sprintf("\n\n ****** edgeR default estimateDisp - trend loess - error **** \n"))
+				return(cond)
 			})
 		}
 
@@ -445,9 +448,9 @@ FillFeatureValues <- function(UnionLoopFile, AllLoopList, BinSize, AllRepLabels,
 	temp_final_UnionLoopFile <- paste0(dirname(UnionLoopFile), '/temp_final_mastersheet.bed')
 	UnionLoopTempFile1 <- paste0(dirname(UnionLoopFile), '/temp_CurrChr_Merged_Loops.bed')
 		
-	# first get the list of chromosomes
+	# first get the list of chromosomes (UnionLoopFile has no header)
 	# this will help to process arbitrary genomes and corresponding chromosomes
-	system(paste0("awk -F\'[\t]\' \'{if (NR>1) {print $1}}\' ", UnionLoopFile, " | sort -k1,1 | uniq > ", UnionLoopTempFile1))
+	system(paste0("awk -F'\t' '{print $1}' ", UnionLoopFile, " | sort -k1,1 | uniq > ", UnionLoopTempFile1))
 	tempdata <- data.table::fread(UnionLoopTempFile1, header=F, sep="\t", stringsAsFactors=F)
 	CHRLIST_NAMENUM <- as.vector(tempdata[,1])
 	cat(sprintf("\n ===>>> Number of chromosomes for the current interaction file : %s ", length(CHRLIST_NAMENUM)))
@@ -1002,9 +1005,11 @@ if (!is.null(opt$ChIPAlignFileList)) {
 	cat(sprintf("\n\n *** Performed EdgeR on ChIP coverage *** \n\n"))
 
 	# get the 1D bins having very low deviation in their ChIP-seq coverage
-	# subject to the input parameter threshold 
-	MaxCovVec <- pmax(Merged_ChIPCovData[,4], Merged_ChIPCovData[,5])
-	MinCovVec <- pmin(Merged_ChIPCovData[,4], Merged_ChIPCovData[,5])
+	# subject to the input parameter threshold (using category means when >1 replicate)
+	cat1_cov <- if (ChIPAlignFileCountVec[1] > 1) rowMeans(Merged_ChIPCovData[, 4:(4 + ChIPAlignFileCountVec[1] - 1)]) else Merged_ChIPCovData[, 4]
+	cat2_cov <- if (ChIPAlignFileCountVec[2] > 1) rowMeans(Merged_ChIPCovData[, (4 + ChIPAlignFileCountVec[1]):(4 + ChIPAlignFileCountVec[1] + ChIPAlignFileCountVec[2] - 1)]) else Merged_ChIPCovData[, 4 + ChIPAlignFileCountVec[1]]
+	MaxCovVec <- pmax(cat1_cov, cat2_cov)
+	MinCovVec <- pmin(cat1_cov, cat2_cov)
 	BinIdxLowCovDiff <- which(MinCovVec > ((1 - ChIP_Cov_Thr) * MaxCovVec))
 
 	# label the ChIP bins as HD, LD or ND

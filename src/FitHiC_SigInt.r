@@ -138,7 +138,7 @@ AllPossbleContactsGeneDist <- function(inpdist, binsize, MappableBinCount.df) {
 	for (i in 1:nrow(MappableBinCount.df)) {
 		curr_chr <- MappableBinCount.df[i,1]
 		bincnt_curr_chr <- MappableBinCount.df[i,2]
-		sum_val <- sum_val + (bincnt_curr_chr - nbins_thr)
+		sum_val <- sum_val + max(0, bincnt_curr_chr - nbins_thr)
 	}
 	return(sum_val)
 }
@@ -272,14 +272,14 @@ if (timeprof == 1) {
 }
 
 cat(sprintf("\n ===>> Total Number of input interactions (locus pairs): %s ", nrow(interaction.data)))
-# return if the number of interaction is 0
+# exit cleanly if the number of interactions is 0
 if (nrow(interaction.data) == 0) {
-	cat(sprintf("\n ****** No of input interactions : 0 - exit !!!"))
-	return()
+	cat(sprintf("\n ****** No of input interactions : 0 - exit !!!\n"))
+	quit(save="no", status=0)
 }
 if (ncol(interaction.data) < opt$cccol) {
-	cat(sprintf("\n ****** There is no contact count column or the formatting of the input file has problems - exit !!!"))
-	return()
+	cat(sprintf("\n ****** There is no contact count column or the formatting of the input file has problems - exit !!!\n"))
+	quit(save="no", status=1)
 }
 
 # vector of initial (prior) probabilities for contact counts
@@ -575,13 +575,13 @@ while (ei < numTrainingPairs) {
 
 		if (opt$UseNonzeroContacts == 0) {
 			# considering all locus pairs (including zero contact)
-			avg_int_dist[bin_idx] <- as.integer(temp_sum / nelem_all_possble)
+			avg_int_dist[bin_idx] <- round(temp_sum / nelem_all_possble)
 			if (0) {
 				cat(sprintf("\n temp_sum : %s nelem_all_possble : %s avg_int_dist[bin_idx] : %s ", temp_sum, nelem_all_possble, avg_int_dist[bin_idx]))
 			}
 		} else {
 			# considering only nonzero contact based locus pairs
-			avg_int_dist[bin_idx] <- as.integer(temp_sum / nelem)
+			avg_int_dist[bin_idx] <- round(temp_sum / nelem)
 			if (0) {
 				cat(sprintf("\n temp_sum : %s nelem : %s avg_int_dist[bin_idx] : %s ", temp_sum, nelem, avg_int_dist[bin_idx]))
 			}
@@ -660,7 +660,7 @@ if (timeprof == 1) {
 # in the unit of bin size employed in the current file)
 # here the spline is adapted on the full set of interactions
 #=========================
-binsize <- abs(interaction.data[1,2] - interaction.data[1,3])
+binsize <- opt$BinSize
 TestDistVal <- seq(min(gene.dist), max(gene.dist), binsize)
 
 # probability obtained from the spline
@@ -756,7 +756,7 @@ if (opt$BiasCorr == 0) {
 		# this probability value will be used for all the values within the interval (si to ei)
 		# predict from the new spline fit - sourya
 		pp <- predict(fit2_new, gene.dist[si])
-		p <- pp$y
+		p <- min(max(pp$y, 0), 1)
 
 		# estimate the probability and the P value by applying binomial distribution
 		curr_dbinom <- dbinom(interaction.data[si:ei, opt$cccol], size=TotContact, prob=p)
@@ -804,7 +804,7 @@ if (opt$BiasCorr == 0) {
 			result_binomdistr <- as.data.frame(lapply( si:ei , function(idx){
 				cc <- interaction.data[idx, opt$cccol]
 				# probability by multiplying the bias values
-				pr <- p * interaction.data[idx, bias1.col] * interaction.data[idx, bias2.col]
+				pr <- min(max(p * interaction.data[idx, bias1.col] * interaction.data[idx, bias2.col], 0), 1)
 				db <- dbinom(cc, size=TotContact, prob=pr)
 				pb <- pbinom(cc, size=TotContact, prob=pr, lower.tail=FALSE)
 				return(c(idx,pr,db,(db+pb)))
@@ -929,7 +929,7 @@ if (opt$BiasCorr == 0) {
 					# case 2.1.2
 					# model the regression with respect to the (observed contact count - spline fitted contact count) and the bias values
 					#=====================
-					bias_regression_data <- data.frame(logbias1=log10(as.numeric(Curr_Int_Set_BiasThr[, bias1.col])), logbias2=log10(as.numeric(Curr_Int_Set_BiasThr[, bias2.col])), logCC=(log10(as.numeric(Curr_Int_Set_BiasThr[, opt$cccol]) - logdistCCVec)))
+					bias_regression_data <- data.frame(logbias1=log10(as.numeric(Curr_Int_Set_BiasThr[, bias1.col])), logbias2=log10(as.numeric(Curr_Int_Set_BiasThr[, bias2.col])), logResidCC=(log10(as.numeric(Curr_Int_Set_BiasThr[, opt$cccol])) - logdistCCVec))
 					# model the regression
 					Linear_logbias_logCC <- lm(logResidCC ~ logbias1 + logbias2, data=bias_regression_data)
 					# the model has three coefficients: 1) intercept, 2) for logbias1, 3) for logbias2
@@ -1277,12 +1277,7 @@ if (opt$BiasCorr == 0) {
 			# non_NA_Exp_CC_BiasRegr <- which(!is.na(Exp_CC_BiasRegr))
 			# ExpTotContact_1 <- sum(Exp_CC_BiasRegr)
 			
-			## check the maximum integer range and trim the sum of expected contact count
-			# ExpTotContact <- as.integer(min(sum(Exp_CC_BiasRegr), as.integer(.Machine$integer.max)))
-			ExpTotContact <- as.integer(sum(Exp_CC_BiasRegr))
-			if (is.na(ExpTotContact)) {
-				ExpTotContact <- as.integer(.Machine$integer.max)
-			}
+			ExpTotContact <- round(sum(as.numeric(Exp_CC_BiasRegr)))
 
 			if (1) {
 				cat(sprintf("\n *** NumElem: %s ExpTotContact : %s ", NumElem, ExpTotContact))
@@ -1318,7 +1313,7 @@ if (opt$BiasCorr == 0) {
 				# resbias <- as.data.frame(parallel:::mclapply( si:ei , mc.cores = ncore , function(idx){
 				resbias <- as.data.frame(lapply( si:ei, function(idx){
 					curr_cc <- interaction.data[idx, opt$cccol]
-					pr_bias <- (Exp_CC_BiasRegr[idx] * 1.0) / ExpTotContact
+					pr_bias <- min(max((Exp_CC_BiasRegr[idx] * 1.0) / ExpTotContact, 0), 1)
 					db2 <- dbinom(curr_cc, size=ExpTotContact, prob=pr_bias)
 					pb2 <- pbinom(curr_cc, size=ExpTotContact, prob=pr_bias, lower.tail=FALSE)
 					## debug - sourya
@@ -1701,7 +1696,7 @@ if (opt$BiasCorr == 0) {
 			# now use the expected contact count from the bias correction 
 			# to model the binomial distribution
 			NumElem <- length(Exp_CC_BiasRegr)
-			ExpTotContact <- as.integer(sum(Exp_CC_BiasRegr))
+			ExpTotContact <- round(sum(as.numeric(Exp_CC_BiasRegr)))
 
 			# debug - sourya
 			time_start <- Sys.time()
@@ -1732,7 +1727,7 @@ if (opt$BiasCorr == 0) {
 				# resbias <- as.data.frame(parallel:::mclapply( si:ei , mc.cores = ncore , function(idx){
 				resbias <- as.data.frame(lapply( si:ei , function(idx){
 					curr_cc <- interaction.data[idx, opt$cccol]
-					pr_bias <- (Exp_CC_BiasRegr[idx] * 1.0) / ExpTotContact
+					pr_bias <- min(max((Exp_CC_BiasRegr[idx] * 1.0) / ExpTotContact, 0), 1)
 					db2 <- dbinom(curr_cc, size=ExpTotContact, prob=pr_bias)
 					pb2 <- pbinom(curr_cc, size=ExpTotContact, prob=pr_bias, lower.tail=FALSE)
 					return(c(idx,pr_bias,db2,(db2+pb2)))
@@ -1859,15 +1854,11 @@ if (1) {
 		colnames(FinalData) <- c("p", "exp_cc_Bias", "p_Bias", "dbinom_Bias", "P-Value_Bias", "Q-Value_Bias")
 	}
 
+	# Write directly from the (possibly --BiasFilt filtered) interaction.data table
+	# rather than pasting onto the unfiltered opt$InpFile, avoiding row misalignment.
 	temp_outfile <- paste0(OutIntDir, '/temp_out.bed')
-	temp_outfile_2 <- paste0(OutIntDir, '/temp_out2.bed')	
-	write.table(FinalData, temp_outfile_2, row.names=F, col.names=T, sep="\t", quote=F, append=F)
-
-	## updated code - here genomic distance is used, so the output contains an additional field "Dist"
-	system(paste("paste", opt$InpFile, temp_outfile_2, ">", temp_outfile))
-
-	# delete the temporary output file
-	system(paste("rm", temp_outfile_2))
+	OutAllData <- cbind.data.frame(interaction.data, FinalData)
+	write.table(OutAllData, temp_outfile, row.names=F, col.names=T, sep="\t", quote=F, append=F)
 
 	# now sort the file contents and write that in the final specified output file
 	system(paste0("awk \'(NR==1)\' ", temp_outfile, " > ", opt$OutFile))

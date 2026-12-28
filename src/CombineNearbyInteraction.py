@@ -364,17 +364,19 @@ def main():
                         print(' Connected component index: ', j, ' curr_key: ', curr_key, ' bin 1 mid: ', curr_key_bin1_mid, ' bin 2 mid: ', curr_key_bin2_mid, ' CC: ', curr_cc, ' Pval: ', curr_pval, ' Qval: ', curr_qval)
                     if (j == 0):
                         # first index
-                        rep_bin_key = curr_key                        
-                    elif (SortOrder == 0) and (curr_pval < CurrChrDict[rep_bin_key]._GetPVal()) and (curr_qval < CurrChrDict[rep_bin_key]._GetQVal()):
-                        # current element has higher statistical significance (lower P or Q value when SortOrder = 0)
                         rep_bin_key = curr_key
-                    elif (SortOrder == 1) and (curr_pval > CurrChrDict[rep_bin_key]._GetPVal()) and (curr_qval > CurrChrDict[rep_bin_key]._GetQVal()):
-                        # current element has higher statistical significance (higher P or Q value when SortOrder = 1)
-                        rep_bin_key = curr_key
-                    elif (curr_pval == CurrChrDict[rep_bin_key]._GetPVal()) and (curr_qval == CurrChrDict[rep_bin_key]._GetQVal()) and (curr_cc > CurrChrDict[rep_bin_key]._GetCC()):
-                        # current element has equal P and Q values
-                        # but higher contact count
-                        rep_bin_key = curr_key
+                    elif (SortOrder == 0):
+                        rep_pval = CurrChrDict[rep_bin_key]._GetPVal()
+                        rep_qval = CurrChrDict[rep_bin_key]._GetQVal()
+                        rep_cc = CurrChrDict[rep_bin_key]._GetCC()
+                        if (curr_qval, curr_pval, -curr_cc) < (rep_qval, rep_pval, -rep_cc):
+                            rep_bin_key = curr_key
+                    elif (SortOrder == 1):
+                        rep_pval = CurrChrDict[rep_bin_key]._GetPVal()
+                        rep_qval = CurrChrDict[rep_bin_key]._GetQVal()
+                        rep_cc = CurrChrDict[rep_bin_key]._GetCC()
+                        if (curr_qval, curr_pval, curr_cc) > (rep_qval, rep_pval, rep_cc):
+                            rep_bin_key = curr_key
 
                 # fix the representative interaction
                 rep_bin1_low = (rep_bin_key[0] - 1) * bin_size
@@ -457,7 +459,7 @@ def main():
 
                     # consider those interactions having 
                     # significance value > K percentile
-                    if ((SortOrder == 0) and (curr_elem[0] > custom_qval)) or ((SortOrder == 1) and (curr_elem[0] < custom_qval)):
+                    if ((SortOrder == 0) and (curr_elem[0] > custom_qval)) or ((SortOrder == 1) and ((-curr_elem[0]) < custom_qval)):
                         break
                     #===================================
 
@@ -626,9 +628,9 @@ def main():
     # after processing all the chromosomes, now close the output interaction file
     fp_outInt.close()
 
-    # remove the temporary chromosome specific interaction dump file
-    sys_cmd = "rm " + str(tempchrdumpfile)
-    os.system(sys_cmd)
+    # remove the temporary chromosome specific interaction dump file if created
+    if len(TargetChrList) > 0 and os.path.exists(tempchrdumpfile):
+        os.remove(tempchrdumpfile)
 
     if 1:
         print('==================== End of merge filtering adjacent interactions !!! ======================')
