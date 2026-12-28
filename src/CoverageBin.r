@@ -100,7 +100,7 @@ for (i in (1:length(ChrNames))) {
 		nline <- as.integer(system(paste("cat", temp_peakfile, "| wc -l"), intern = TRUE))
 		cat(sprintf(" -- number of input peaks for this chromosome : %s ",  nline))
 		if (nline > 0) {
-			temp_PeakData <- data.table::fread(temp_peakfile, sep="\t", stringsAsFactors=F)
+			temp_PeakData <- data.table::fread(temp_peakfile, header=FALSE, sep="\t", stringsAsFactors=F)
 			if (nrow(temp_PeakData) > 0) {
 				ov1 <- Overlap1D(temp_1D_bindata, temp_PeakData, boundary=0, offset=0, uniqov=FALSE)
 				peakvec[ov1$A_AND_B] <- 1		

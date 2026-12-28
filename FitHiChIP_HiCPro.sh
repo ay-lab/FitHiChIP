@@ -1854,7 +1854,7 @@ while [[ $CurrIntType -le $IntHigh ]]; do
 	# also print the header line
 	# due to strange awk error - possibly due to format conversion error between awk and R
 	# also we check whether the field is not NA
-	awk -F['\t'] -v q="$QVALUE" '{if ((NR==1) || (($NF != "NA") && (sprintf("%0.400f",$NF) < q))) {print $0}}' $FitHiC_Pass1_outfile > $FitHiC_Pass1_Filtfile
+	awk -F'\t' -v q="$QVALUE" '{if ((NR==1) || (($NF != "NA") && (($NF + 0) < (q + 0)))) {print $0}}' "$FitHiC_Pass1_outfile" > "$FitHiC_Pass1_Filtfile"
 	echo '----- Extracted significant interactions ---- FDR threshold lower than: '$QVALUE
 
 	if [ $TimeProf == 1 ]; then

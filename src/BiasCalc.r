@@ -83,9 +83,10 @@ if (is.null(opt$BiasFile)) {
 	# since the data frame may not be sorted
 	temp_outfile <- paste0(opt$OutFile, '_temp')
 	write.table(OutCoverage.df, temp_outfile, row.names=F, col.names=T, sep="\t", quote=F, append=F) 
-	# sort the output data frame with respect to first three columns
+	# sort the output data frame with respect to first three columns while preserving the header
 	# and write it in the final output file
-	system(paste('sort -k1,1 -k2,2n', temp_outfile, '>', opt$OutFile))
+	system(paste("head -n 1", temp_outfile, ">", opt$OutFile))
+	system(paste("tail -n +2", temp_outfile, "| sort -k1,1 -k2,2n >>", opt$OutFile))
 	system(paste('rm', temp_outfile))
 	
 }
