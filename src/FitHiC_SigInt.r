@@ -70,47 +70,47 @@ AllPossibleContacts <- function(InpDistSet, binsize, ChrSpecBin.df, IntType) {
 
 		# now find the locus pairs having the particular distance
 		# and of the current interaction type
-		Sort_PeakBin <- sort(PeakBin)
-		Sort_NonPeakBin <- sort(NonPeakBin)
-		if (length(Sort_PeakBin) > 1) {
-			# peak to peak or peak to all interactions
-			if ((IntType == 1) | (IntType == 3)) {
-				# process individual distance values
-				for (dist_idx in (1:length(InpDistSet))) {
-					inpdist <- InpDistSet[dist_idx]
-					nbins_thr <- (inpdist / binsize)
-					# for peak to peak interactions, the other peak 
-					# should have a distance of "nbins_thr" from the first peak (+ve distance)
-					other_peak_bin <- Sort_PeakBin + nbins_thr
-					# check which of these other end bins are actually peak bins
-					# those correspond to the peak to peak interactions
-					ChrCountLocusPairDist[dist_idx] <- ChrCountLocusPairDist[dist_idx] + length(intersect(other_peak_bin, Sort_PeakBin))
-				}	# end distance loop
-			}	# end peak to peak or peak to all interactions
-		}	# end condition - presence of peak bins
+		Sort_PeakBin <- sort(unique(PeakBin))
+		Sort_NonPeakBin <- sort(unique(NonPeakBin))
+		all_bins <- c(Sort_PeakBin, Sort_NonPeakBin)
+		if (length(all_bins) > 0) {
+			min_b <- min(all_bins)
+			max_b <- max(all_bins)
+			span_b <- max_b - min_b + 1L
+			if (length(Sort_PeakBin) > 1 && ((IntType == 1) | (IntType == 3))) {
+				is_peak <- logical(span_b)
+				is_peak[Sort_PeakBin - min_b + 1L] <- TRUE
+				peak_shifted <- Sort_PeakBin - min_b + 1L
+				for (dist_idx in seq_along(InpDistSet)) {
+					nbins_thr <- InpDistSet[dist_idx] / binsize
+					if (nbins_thr == floor(nbins_thr)) {
+						nbins_i <- as.integer(nbins_thr)
+						other_idx <- peak_shifted + nbins_i
+						valid <- other_idx >= 1L & other_idx <= span_b
+						ChrCountLocusPairDist[dist_idx] <- ChrCountLocusPairDist[dist_idx] + sum(is_peak[other_idx[valid]])
+					}
+				}
+			}
 
-		if ((length(Sort_PeakBin) > 0) & (length(Sort_NonPeakBin) > 0)) {
-			# peak to non-peak or peak to all interactions
-			if ((IntType == 2) | (IntType == 3)) {
-				# process individual distance values
-				for (dist_idx in (1:length(InpDistSet))) {
-					inpdist <- InpDistSet[dist_idx]
-					nbins_thr <- (inpdist / binsize)
-					# for peak to peak interactions, the other peak 
-					# should have a distance of "nbins_thr" from the first peak 
-					# first explore the +ve distance
-					other_peak_bin <- Sort_PeakBin + nbins_thr
-					# check which of these other end bins are actually non-peak bins
-					# those correspond to the peak to non-peak interactions
-					ChrCountLocusPairDist[dist_idx] <- ChrCountLocusPairDist[dist_idx] + length(intersect(other_peak_bin, Sort_NonPeakBin))
-					# then explore the -ve distance
-					other_peak_bin <- Sort_PeakBin - nbins_thr
-					# check which of these other end bins are actually non-peak bins
-					# those correspond to the peak to non-peak interactions
-					ChrCountLocusPairDist[dist_idx] <- ChrCountLocusPairDist[dist_idx] + length(intersect(other_peak_bin, Sort_NonPeakBin))
-				}	# end distance loop
-			}	# end peak to non peak or peak to all interactions
-		}	# end condition - presence of peak and non-peak bins
+			if ((length(Sort_PeakBin) > 0) & (length(Sort_NonPeakBin) > 0) && ((IntType == 2) | (IntType == 3))) {
+				is_nonpeak <- logical(span_b)
+				is_nonpeak[Sort_NonPeakBin - min_b + 1L] <- TRUE
+				peak_shifted <- Sort_PeakBin - min_b + 1L
+				for (dist_idx in seq_along(InpDistSet)) {
+					nbins_thr <- InpDistSet[dist_idx] / binsize
+					if (nbins_thr == floor(nbins_thr)) {
+						nbins_i <- as.integer(nbins_thr)
+						other_plus <- peak_shifted + nbins_i
+						valid_p <- other_plus >= 1L & other_plus <= span_b
+						other_minus <- peak_shifted - nbins_i
+						valid_m <- other_minus >= 1L & other_minus <= span_b
+						ChrCountLocusPairDist[dist_idx] <- ChrCountLocusPairDist[dist_idx] +
+							sum(is_nonpeak[other_plus[valid_p]]) +
+							sum(is_nonpeak[other_minus[valid_m]])
+					}
+				}
+			}
+		}
 		
 		# we return the chromosome index 
 		# and the distance specific peak and non peak count distribution
@@ -465,22 +465,25 @@ if (opt$UseNonzeroContacts == 0) {
 ValGeneDist <- c()
 nelemSameGeneDist <- c()
 
-while (ei < numTrainingPairs) {
-	# start index of this particular bin
-	si <- ei + 1
-	if (0) {
-		## old code - when genomic distance was not used
-		curr_gene_dist <- abs(TrainingData[si,2] - TrainingData[si,5])
-	} else {
-		## new code - uses genomic distance	at the last column
-		curr_gene_dist <- abs(TrainingData[si,ncol(TrainingData)])
-	}
-	idx_list <- which(Trainingdata_GeneDist == curr_gene_dist)
-	# number of elements (interacting segment pairs) with this particular genomic distance
-	# and having nonzero contact count
-	nelem <- nelem + length(idx_list)
-	ei <- ei + length(idx_list)
-	cumContactCount <- cumContactCount + sum(TrainingData[si:ei, opt$cccol])
+# Precompute run-length encoding of sorted Trainingdata_GeneDist in O(N)
+dist_rle <- rle(Trainingdata_GeneDist)
+rle_vals <- dist_rle$values
+rle_lens <- dist_rle$lengths
+rle_ends <- cumsum(rle_lens)
+rle_starts <- rle_ends - rle_lens + 1L
+cc_col_vec <- TrainingData[, opt$cccol]
+cc_cumsum <- c(0, cumsum(as.numeric(cc_col_vec)))
+if (opt$UseNonzeroContacts == 0 && IntType != 4) {
+	dist_to_possible <- setNames(LocusPairCountGeneDist, as.character(Unique_GeneDist_TrainingData))
+}
+
+for (r_idx in seq_along(rle_vals)) {
+	si <- rle_starts[r_idx]
+	ei <- rle_ends[r_idx]
+	curr_gene_dist <- abs(rle_vals[r_idx])
+	n_curr <- rle_lens[r_idx]
+	nelem <- nelem + n_curr
+	cumContactCount <- cumContactCount + (cc_cumsum[ei + 1L] - cc_cumsum[si])
 	
 	if (opt$UseNonzeroContacts == 0) {
 		# number of possible contacts (including zero)
@@ -489,7 +492,7 @@ while (ei < numTrainingPairs) {
 			# all to all interactions
 			all_possible_elem_curr_dist <- AllPossbleContactsGeneDist(curr_gene_dist, opt$BinSize, MappableBinCount.df)	
 		} else {
-			all_possible_elem_curr_dist <- LocusPairCountGeneDist[Unique_GeneDist_TrainingData == curr_gene_dist]		
+			all_possible_elem_curr_dist <- unname(dist_to_possible[as.character(curr_gene_dist)])
 		}
 		nelem_all_possble <- nelem_all_possble + all_possible_elem_curr_dist
 	}
@@ -504,7 +507,7 @@ while (ei < numTrainingPairs) {
 		nelemSameGeneDist <- c(nelemSameGeneDist, all_possible_elem_curr_dist)
 	} else {
 		# considering only nonzero contact based locus pairs
-		nelemSameGeneDist <- c(nelemSameGeneDist, length(idx_list))
+		nelemSameGeneDist <- c(nelemSameGeneDist, n_curr)
 	}
 
 	if (cumContactCount >= ncontactbin) {
@@ -742,34 +745,13 @@ if (opt$BiasCorr == 0) {
 	# bias correction is not enabled
 	# same as FitHiC output
 	#======================
-	for (k in (1:length(uniq.idx))) {
-		# all the locations from si to ei will have the same probability 
-		# since the gene distance value is the same
-		si <- uniq.idx[k]
-		if (k < length(uniq.idx)) {
-			ei <- uniq.idx[k+1] - 1
-		} else {
-			ei <- numPairs	# last read	
-		}
-
-		# compute the probability according to the genomic distance (of the start location - single element)
-		# this probability value will be used for all the values within the interval (si to ei)
-		# predict from the new spline fit - sourya
-		pp <- predict(fit2_new, gene.dist[si])
-		p <- pp$y
-
-		# estimate the probability and the P value by applying binomial distribution
-		curr_dbinom <- dbinom(interaction.data[si:ei, opt$cccol], size=TotContact, prob=p)
-		curr_pbinom <- pbinom(interaction.data[si:ei, opt$cccol], size=TotContact, prob=p, lower.tail=FALSE)
-
-		# append the probability and P values to the final vector
-	 	Spline_Binom_Prob_CC <- c(Spline_Binom_Prob_CC, curr_dbinom)
-	 	Spline_Binom_P_Val_CC <- c(Spline_Binom_P_Val_CC, (curr_dbinom + curr_pbinom))
-
-	 	# store the prior probability as well
-	 	Prob_Val[si:ei] <- p
-
-	}	# end distance specific loop for significance computation
+	uniq_dists <- gene.dist[uniq.idx]
+	uniq_probs <- predict(fit2_new, uniq_dists)$y
+	run_lens <- diff(c(uniq.idx, numPairs + 1L))
+	Prob_Val <- rep(uniq_probs, times = run_lens)
+	cc_all <- interaction.data[, opt$cccol]
+	Spline_Binom_Prob_CC <- dbinom(cc_all, size = TotContact, prob = Prob_Val)
+	Spline_Binom_P_Val_CC <- Spline_Binom_Prob_CC + pbinom(cc_all, size = TotContact, prob = Prob_Val, lower.tail = FALSE)
 
 } else {
 	#======================
@@ -783,38 +765,14 @@ if (opt$BiasCorr == 0) {
 		# Note: we analyze the full set of input data even if peak to peak background is used
 		# we start with spline based probability for individual distance values 
 		#===========================
-		for (k in (1:length(uniq.idx))) {
-			# all the locations from si to ei will have the same probability 
-			# since the gene distance value is the same
-			si <- uniq.idx[k]
-			if (k < length(uniq.idx)) {
-				ei <- uniq.idx[k+1] - 1
-			} else {
-				ei <- numPairs	# last read	
-			}
-
-			# compute the probability according to the genomic distance 
-			# this probability value will be used for all the values within the interval (si to ei)
-			# predict from the new spline fit - sourya
-			pp <- predict(fit2_new, gene.dist[si])
-			p <- pp$y		
-
-			## modification - sourya - use lapply instead of mclapply	
-			# result_binomdistr <- as.data.frame(parallel:::mclapply( si:ei , mc.cores = ncore , function(idx){
-			result_binomdistr <- as.data.frame(lapply( si:ei , function(idx){
-				cc <- interaction.data[idx, opt$cccol]
-				# probability by multiplying the bias values
-				pr <- p * interaction.data[idx, bias1.col] * interaction.data[idx, bias2.col]
-				db <- dbinom(cc, size=TotContact, prob=pr)
-				pb <- pbinom(cc, size=TotContact, prob=pr, lower.tail=FALSE)
-				return(c(idx,pr,db,(db+pb)))
-			} ))
-
-			Prob_Val[si:ei] <- as.double(result_binomdistr[2,1:ncol(result_binomdistr)])
-			Spline_Binom_Prob_CC[si:ei] <- as.double(result_binomdistr[3,1:ncol(result_binomdistr)])
-			Spline_Binom_P_Val_CC[si:ei] <- as.double(result_binomdistr[4,1:ncol(result_binomdistr)])
-
-		}	# end distance loop 
+		uniq_dists <- gene.dist[uniq.idx]
+		uniq_probs <- predict(fit2_new, uniq_dists)$y
+		run_lens <- diff(c(uniq.idx, numPairs + 1L))
+		base_p <- rep(uniq_probs, times = run_lens)
+		Prob_Val <- base_p * interaction.data[, bias1.col] * interaction.data[, bias2.col]
+		cc_all <- interaction.data[, opt$cccol]
+		Spline_Binom_Prob_CC <- dbinom(cc_all, size = TotContact, prob = Prob_Val)
+		Spline_Binom_P_Val_CC <- Spline_Binom_Prob_CC + pbinom(cc_all, size = TotContact, prob = Prob_Val, lower.tail = FALSE)
 
 	} else {
 
@@ -857,24 +815,9 @@ if (opt$BiasCorr == 0) {
 				# form the probability vector (having the length training_ei - training_si + 1)
 				# obtained from the spline on training data
 				# it contains gene distance specific probabilities 
-				Prob_Vec_Curr_Row <- c()
 				curr_training_data_gene_dist <- Trainingdata_GeneDist[training_si:training_ei]
-				curr_si <- training_si
-				while (curr_si <= training_ei) {
-					curr_dist <- curr_training_data_gene_dist[curr_si - training_si + 1]
-					idx_list <- which(curr_training_data_gene_dist == curr_dist)					
-					if (0) {
-						cat(sprintf("\n curr_si : %s curr_dist: %s  length idx_list : %s ", curr_si, curr_dist, length(idx_list)))
-					}
-					# estimate spline based probability for the current distance
-					pp <- predict(fit2_new, curr_dist)
-					prob_curr_dist <- pp$y
-					if (0) {
-						cat(sprintf("   prob_curr_dist: %s ", prob_curr_dist))
-					}
-					Prob_Vec_Curr_Row <- c(Prob_Vec_Curr_Row, rep(prob_curr_dist, length(idx_list)))
-					curr_si <- curr_si + length(idx_list)
-				}
+				curr_rle <- rle(curr_training_data_gene_dist)
+				Prob_Vec_Curr_Row <- rep(predict(fit2_new, curr_rle$values)$y, times = curr_rle$lengths)
 
 				# filter some interactions (training data) according to the bias thresholds
 				Curr_Int_Data <- TrainingData[training_si:training_ei, ]
@@ -1247,13 +1190,13 @@ if (opt$BiasCorr == 0) {
 						}
 					}
 
-					## check for NA or infinite entries
+					## check for NA or infinite entries within the current slice
 					## specifically true for ICE bias
 					## and replace with the max possible integer
-					na_idx <- which(is.na(Exp_CC_BiasRegr) | (!is.finite(Exp_CC_BiasRegr)))
-					if (length(na_idx) > 0) {
-						Exp_CC_BiasRegr[na_idx] <- (2^15)	## arbitrary high integer
-						cat(sprintf("\n\n *** bias regression - possible overflow / NA -- number of elements : %s assigned 2^15 ", length(na_idx)))
+					na_rel <- which(is.na(Exp_CC_BiasRegr[si:ei]) | (!is.finite(Exp_CC_BiasRegr[si:ei])))
+					if (length(na_rel) > 0) {
+						Exp_CC_BiasRegr[si - 1L + na_rel] <- (2^15)	## arbitrary high integer
+						cat(sprintf("\n\n *** bias regression - possible overflow / NA -- number of elements : %s assigned 2^15 ", length(na_rel)))
 					}
 
 				}	# end dummy if
@@ -1297,44 +1240,11 @@ if (opt$BiasCorr == 0) {
 			# such separate execution is required
 			# to model the pdf integral sum as 1
 
-			# process in subsets 
-			for (k in (1:length(uniq.idx))) {
-				# all the locations from si to ei will have the same probability 
-				# with respect to fitted spline (FitHiC distance)
-				si <- uniq.idx[k]
-				if (k < length(uniq.idx)) {
-					ei <- uniq.idx[k+1] - 1
-				} else {
-					ei <- numPairs	# last read	
-				}
-
-				## debug - sourya
-				if (1) {
-					cat(sprintf("\n *** Modeling regression bias probability based P value --- uniq distance idx: %s  si: %s  ei: %s num elem : %s ", k, si, ei, (ei-si+1)))
-				}
-
-				# parallel processing
-				## modification - sourya - use lapply instead of mclapply	
-				# resbias <- as.data.frame(parallel:::mclapply( si:ei , mc.cores = ncore , function(idx){
-				resbias <- as.data.frame(lapply( si:ei, function(idx){
-					curr_cc <- interaction.data[idx, opt$cccol]
-					pr_bias <- (Exp_CC_BiasRegr[idx] * 1.0) / ExpTotContact
-					db2 <- dbinom(curr_cc, size=ExpTotContact, prob=pr_bias)
-					pb2 <- pbinom(curr_cc, size=ExpTotContact, prob=pr_bias, lower.tail=FALSE)
-					## debug - sourya
-					if (0) {
-						cat(sprintf("\n idx : %s curr_cc: %s  pr_bias : %s  db2 : %s  pb2: %s ", idx, curr_cc, pr_bias, db2, pb2))
-					}
-					return(c(idx,pr_bias,db2,(db2+pb2)))
-				} ))
-
-				# merge all the probability values
-				# and the binomial distribution
-				# in the final array
-				Prob_BiasRegr[si:ei] <- as.double(resbias[2,1:ncol(resbias)])
-				Spline_Binom_Prob_CC[si:ei] <- as.double(resbias[3,1:ncol(resbias)])
-				Spline_Binom_P_Val_CC[si:ei] <- as.double(resbias[4,1:ncol(resbias)])
-			}	# end distance loop
+			# Vectorized binomial distribution modeling over all interactions
+			cc_all <- interaction.data[, opt$cccol]
+			Prob_BiasRegr <- (Exp_CC_BiasRegr * 1.0) / ExpTotContact
+			Spline_Binom_Prob_CC <- dbinom(cc_all, size = ExpTotContact, prob = Prob_BiasRegr)
+			Spline_Binom_P_Val_CC <- Spline_Binom_Prob_CC + pbinom(cc_all, size = ExpTotContact, prob = Prob_BiasRegr, lower.tail = FALSE)
 
 			if (1) {
 				cat(sprintf("\n\n *** p-value estimation is complete for the bias regression **** \n\n"))
@@ -1712,39 +1622,11 @@ if (opt$BiasCorr == 0) {
 			# such separate execution is required
 			# to model the pdf integral sum as 1
 
-			# process in subsets 
-			for (k in (1:length(uniq.idx))) {
-				# all the locations from si to ei will have the same probability 
-				# with respect to fitted spline (FitHiC distance)
-				si <- uniq.idx[k]
-				if (k < length(uniq.idx)) {
-					ei <- uniq.idx[k+1] - 1
-				} else {
-					ei <- numPairs	# last read	
-				}
-
-				if (0) {
-					cat(sprintf("\n *** Modeling regression bias probability based P value --- uniq distance idx: %s  si: %s  ei: %s num elem : %s ", k, si, ei, (ei-si+1)))
-				}
-
-				# parallel processing
-				## modification - sourya - use lapply instead of mclapply	
-				# resbias <- as.data.frame(parallel:::mclapply( si:ei , mc.cores = ncore , function(idx){
-				resbias <- as.data.frame(lapply( si:ei , function(idx){
-					curr_cc <- interaction.data[idx, opt$cccol]
-					pr_bias <- (Exp_CC_BiasRegr[idx] * 1.0) / ExpTotContact
-					db2 <- dbinom(curr_cc, size=ExpTotContact, prob=pr_bias)
-					pb2 <- pbinom(curr_cc, size=ExpTotContact, prob=pr_bias, lower.tail=FALSE)
-					return(c(idx,pr_bias,db2,(db2+pb2)))
-				} ))
-
-				# merge all the probability values
-				# and the binomial distribution
-				# in the final array
-				Prob_BiasRegr[si:ei] <- as.double(resbias[2,1:ncol(resbias)])
-				Spline_Binom_Prob_CC[si:ei] <- as.double(resbias[3,1:ncol(resbias)])
-				Spline_Binom_P_Val_CC[si:ei] <- as.double(resbias[4,1:ncol(resbias)])
-			}	# end distance loop
+			# Vectorized binomial distribution modeling over all interactions
+			cc_all <- interaction.data[, opt$cccol]
+			Prob_BiasRegr <- (Exp_CC_BiasRegr * 1.0) / ExpTotContact
+			Spline_Binom_Prob_CC <- dbinom(cc_all, size = ExpTotContact, prob = Prob_BiasRegr)
+			Spline_Binom_P_Val_CC <- Spline_Binom_Prob_CC + pbinom(cc_all, size = ExpTotContact, prob = Prob_BiasRegr, lower.tail = FALSE)
 
 			if (0) {
 				cat(sprintf("\n\n *** modeled the binomial distribution with respect to bias regression probability **** \n\n"))

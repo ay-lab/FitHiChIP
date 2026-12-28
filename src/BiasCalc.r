@@ -50,9 +50,7 @@ if (is.null(opt$BiasFile)) {
 		# mean value of these coverages
 		meanCoverage <- mean(CoveragePeakVec)
 		# copy the mean divided coverage values in the appropriate indices of the bias vector
-		for (x in PeakIdx) {
-			BiasVec[x] <- CoverageFeat[x, 4] / meanCoverage
-		}
+		BiasVec[PeakIdx] <- CoverageFeat[PeakIdx, 4] / meanCoverage
 	}
 	# process the bias associated with non-peak segments
 	if (length(nonPeakIDXNonZeroCoverage) > 0) {
@@ -61,9 +59,7 @@ if (is.null(opt$BiasFile)) {
 		# mean value of these coverages
 		meanCoverage <- mean(CoverageNonPeakVec)
 		# copy the mean divided coverage values in the appropriate indices of the bias vector
-		for (x in NonPeakIdx) {
-			BiasVec[x] <- CoverageFeat[x, 4] / meanCoverage
-		}
+		BiasVec[NonPeakIdx] <- CoverageFeat[NonPeakIdx, 4] / meanCoverage
 	}
 	# now append the bias values with the original coverage statistics
 	# and overwrite the existing coverage file
